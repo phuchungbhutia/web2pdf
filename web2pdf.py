@@ -1,12 +1,35 @@
+import html
+import os
+import shutil
+import sys
+
 import pdfkit
 import requests
 from bs4 import BeautifulSoup
 from PyPDF2 import PdfMerger
-import os
 
-# ✅ Set path to wkhtmltopdf manually
-WKHTMLTOPDF_PATH = r"C:\Program Files\wkhtmltopdf\bin\wkhtmltopdf.exe"
-config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+def _resolve_wkhtmltopdf():
+    # Portable resolution: $WKHTMLTOPDF -> PATH -> default Windows install -> bare name.
+    env_path = os.environ.get("WKHTMLTOPDF")
+    if env_path:
+        return env_path
+    on_path = shutil.which("wkhtmltopdf")
+    if on_path:
+        return on_path
+    default_win = r"C:\Program Files\wkhtmltopdf\bin\wkhtmltopdf.exe"
+    if os.path.exists(default_win):
+        return default_win
+    return "wkhtmltopdf"
+
+
+WKHTMLTOPDF_PATH = _resolve_wkhtmltopdf()
+
+
+def _pdfkit_config():
+    # Lazy: pdfkit.configuration() opens the executable, so importing this
+    # module (or using read_urls/get_title/create_toc_html) must not
+    # require wkhtmltopdf to be installed; only PDF generation does.
+    return pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
 
 def read_urls(file_path):
     with open(file_path, 'r') as f:
@@ -16,7 +39,8 @@ def get_title(url):
     try:
         response = requests.get(url, timeout=10)
         soup = BeautifulSoup(response.text, 'html.parser')
-        return soup.title.string.strip() if soup.title else "Untitled"
+        text = soup.title.get_text(strip=True) if soup.title else ""
+        return text or "Untitled"
     except Exception:
         return None
 
@@ -24,8 +48,9 @@ def create_toc_html(titles_urls):
     toc_html = "<html><body><h1>Table of Contents</h1><ol>"
     for i, (title, url, status) in enumerate(titles_urls, 1):
         marker = "❌" if status == "dead" else ""
-        display_title = title if title else "Untitled"
-        toc_html += f"<li>{i}. {marker} {display_title}<br><small>{url}</small></li><br>"
+        display_title = html.escape(title) if title else "Untitled"
+        safe_url = html.escape(url)
+        toc_html += f"<li>{i}. {marker} {display_title}<br><small>{safe_url}</small></li><br>"
     toc_html += "</ol></body></html>"
     toc_file = "toc.html"
     with open(toc_file, 'w', encoding='utf-8') as f:
@@ -33,6 +58,7 @@ def create_toc_html(titles_urls):
     return toc_file
 
 def generate_pdf_from_urls(url_file, output_pdf):
+    config = _pdfkit_config()
     urls = read_urls(url_file)
     titles_urls = []
     temp_pdfs = []
@@ -71,4 +97,12 @@ def generate_pdf_from_urls(url_file, output_pdf):
     print(f"\n✅ PDF created: {output_pdf}")
     print("📄 Error log saved to: error_log.txt")
 
-generate_pdf_from_urls("urls.txt", "combined_webpages_with_toc.pdf")
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    url_file = argv[0] if len(argv) > 0 else "urls.txt"
+    output_pdf = argv[1] if len(argv) > 1 else "combined_webpages_with_toc.pdf"
+    generate_pdf_from_urls(url_file, output_pdf)
+
+
+if __name__ == "__main__":
+    main()

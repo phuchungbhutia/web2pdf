@@ -211,3 +211,14 @@ __pycache__/
 *.log
 *.pdf
 toc.html
+
+# Added by githubfixer audit (2026-12-12)
+node_modules/
+*.py[cod]
+.venv/
+out/
+.env.*
+!.env.example
+*.tmp
+.DS_Store
+error_log.txt
